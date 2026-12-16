@@ -17,6 +17,8 @@
 }
 
 html {
+  /* Phones that force a dark mode on every site would recolour the drawings and hide the titles. */
+  color-scheme: only light;
   background: var(--color-wall);
   color: var(--color-pine);
   -webkit-tap-highlight-color: transparent;
@@ -56,57 +58,13 @@ button:not(:disabled), summary, label { cursor: pointer; }
 .sheet { animation: sheet .35s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes sheet { from { transform: translateY(60px); opacity: 0; } }
 
-/* A picture of a scene, with nothing moving. */
-.still g[class^="a-"] { animation: none; }
-
-/* The film. Everything turns around its own (0, 0). */
-.film { --ease: cubic-bezier(.3, 1.5, .5, 1); --pace: .6s; }
-.film.motion-calm { --ease: cubic-bezier(.2, .7, .2, 1); --pace: 1s; }
-.film.motion-snappy { --ease: cubic-bezier(.2, .9, .3, 1.1); --pace: .35s; }
-.art g[class^="a-"] { transform-origin: 0 0; }
-.a-rise { animation: rise var(--pace) var(--ease) both; }
-.a-pop { animation: pop var(--pace) var(--ease) both; }
-.a-fade { animation: appear .5s both; }
-.a-drop { animation: drop calc(var(--pace) * 1.1) var(--ease) both; }
-.a-grow { animation: grow 1.2s cubic-bezier(.2, .7, .2, 1) both; }
-.a-tip { animation: tip 1.6s .5s cubic-bezier(.4, 1.8, .5, 1) both; }
-.a-bob { animation: bob 2.4s ease-in-out infinite; }
-.a-sway { animation: sway 3.6s ease-in-out infinite alternate; }
-.a-float { animation: float 3.4s ease-in-out infinite alternate; }
-.a-wave { animation: wave .7s ease-in-out infinite alternate; }
-.a-clap { animation: clap 3.6s infinite; }
-.a-yap { animation: yap 8s cubic-bezier(.2, .7, .4, 1) infinite backwards; }
-.a-blink { animation: blink 4.6s infinite; }
-.a-twinkle { animation: twinkle 2.4s ease-in-out infinite alternate; }
-.a-glow { animation: glow 4s ease-in-out infinite alternate; }
-.pan-in { animation: pan-in .8s cubic-bezier(.65, 0, .2, 1) both; }
-.pan-out { animation: pan-out .8s cubic-bezier(.65, 0, .2, 1) both; }
+/* The film itself is drawn on a canvas: see stage.ts and motion.ts. */
 .cut-in { animation: appear .6s both; }
-.cut-out { animation: appear .3s reverse both; }
 .poll { animation: rise .6s .35s cubic-bezier(.2, .7, .2, 1) both; }
-.paused g, .paused svg { animation-play-state: paused !important; }
 @keyframes rise { from { opacity: 0; transform: translateY(70px); } }
-@keyframes pop { from { opacity: 0; transform: scale(.4); } }
 @keyframes appear { from { opacity: 0; } }
-@keyframes drop { from { opacity: 0; transform: translateY(-220px); } }
-@keyframes grow { from { transform: translateY(160px) scale(.7); } }
-@keyframes tip { from { transform: rotate(var(--from)); } }
-@keyframes bob { 50% { transform: translateY(-7px); } }
-@keyframes sway { from { transform: rotate(-1.8deg); } to { transform: rotate(1.8deg); } }
-@keyframes float { from { transform: translateY(8px); } to { transform: translateY(-12px); } }
-@keyframes wave { from { transform: rotate(-14deg); } to { transform: rotate(18deg); } }
-@keyframes clap { 0%, 62% { transform: rotate(-24deg); } 68%, 74% { transform: none; } 88%, 100% { transform: rotate(-24deg); } }
-@keyframes yap { 0% { opacity: 0; transform: translateY(40px) scale(.3); } 6%, 26% { opacity: 1; transform: none; } 33%, 100% { opacity: 0; transform: translateY(-120px); } }
-@keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(.08); } }
-@keyframes twinkle { from { opacity: .25; } }
-@keyframes glow { to { transform: scale(1.04); } }
-@keyframes pan-in { from { transform: translateX(calc(var(--dir) * 100%)); } }
-@keyframes pan-out { to { transform: translateX(calc(var(--dir) * -100%)); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .typing span, .art g[class^="a-"], .bubble-in, .sheet, .hero, .said { animation: none; }
+  .typing span, .bubble-in, .sheet, .hero, .said { animation: none; }
   .said { transform: rotate(-2deg); }
-  .a-yap { opacity: 0; }
-  .pan-in { animation: appear .4s both; }
-  .pan-out { animation: appear .2s reverse both; }
 }

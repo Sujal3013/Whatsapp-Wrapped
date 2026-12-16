@@ -1,6 +1,6 @@
 import type { Motion } from "./look";
 import { entrance } from "./motion";
-import { draw, EMOJI_BOX, measure } from "./paint";
+import { draw, EMOJI_BOX, loadImages, measure, urlsIn } from "./paint";
 import { W, type Scene } from "./scene";
 import type { Anim, Node } from "./shapes";
 
@@ -14,8 +14,8 @@ export type Step =
   /** Copy from the sheet (first four, pixels) to the scene (last four, scene units). */
   | { pic: [number, number, number, number, number, number, number, number] }
   | { m: Matrix; anim: Anim; delay: number; from: number; kids: Step[] };
-export interface Reel {
-  sheet: ImageBitmap;
+export interface Reel<S = ImageBitmap> {
+  sheet: S;
   back: Step[];
   front: Step[];
   /** Seconds until every entrance has finished. */
@@ -79,8 +79,22 @@ function leafBox(n: Node): Box {
 const SHEET = 1600;
 const GAP = 2;
 
-/** `px` is video pixels for each scene unit. */
+/** For the video: a sheet that can be handed to another thread. */
 export async function makeReel(scene: Scene, extra: Node[], images: Map<string, HTMLImageElement>, motion: Motion, px: number): Promise<Reel> {
+  const { sheet: canvas, ...reel } = drawSheet([...scene.back, ...extra], scene.front, images, motion, px, scene.h);
+  const sheet = await createImageBitmap(canvas);
+  // Hand the memory back now: phones allow only so much canvas at once.
+  canvas.width = canvas.height = 0;
+  return { sheet, ...reel };
+}
+
+/** For the screen. A picture that can't be opened is left out, so the scene still plays. */
+export async function makeSheet(scene: Scene, motion: Motion, px: number): Promise<Reel<HTMLCanvasElement>> {
+  return drawSheet(scene.back, scene.front, await loadImages(urlsIn(scene.front)), motion, px, scene.h);
+}
+
+/** `px` is pixels for each scene unit. With `h`, whatever never moves is cut to the frame. */
+export function drawSheet(behind: Node[], before: Node[], images: Map<string, HTMLImageElement>, motion: Motion, px: number, h?: number): Reel<HTMLCanvasElement> {
   const pictures: { leaves: Leaf[]; box: Box; s: number; w: number; h: number; pic: number[] }[] = [];
   let settled = 0;
 
@@ -102,14 +116,14 @@ export async function makeReel(scene: Scene, extra: Node[], images: Map<string, 
         }
       }
       // Whatever never moves can be cut to the frame.
-      if (root) [box[0], box[1], box[2], box[3]] = [Math.max(0, box[0]), Math.max(0, box[1]), Math.min(W, box[2]), Math.min(scene.h, box[3])];
+      if (root && h) [box[0], box[1], box[2], box[3]] = [Math.max(0, box[0]), Math.max(0, box[1]), Math.min(W, box[2]), Math.min(h, box[3])];
       const leaves = still;
       still = [];
       if (box[2] <= box[0] || box[3] <= box[1]) return;
       const w = Math.ceil((box[2] - box[0]) * s);
-      const h = Math.ceil((box[3] - box[1]) * s);
-      const pic = [0, 0, w, h, box[0], box[1], w / s, h / s];
-      pictures.push({ leaves, box, s, w, h, pic });
+      const tall = Math.ceil((box[3] - box[1]) * s);
+      const pic = [0, 0, w, tall, box[0], box[1], w / s, tall / s];
+      pictures.push({ leaves, box, s, w, h: tall, pic });
       steps.push({ pic: pic as [number, number, number, number, number, number, number, number] });
     };
     const walk = (list: Node[], m: Matrix, alpha: number) => {
@@ -141,8 +155,8 @@ export async function makeReel(scene: Scene, extra: Node[], images: Map<string, 
     return steps;
   }
 
-  const back = film([...scene.back, ...extra], px, true);
-  const front = film(scene.front, px, true);
+  const back = film(behind, px, true);
+  const front = film(before, px, true);
 
   // Pack the pictures in rows, tallest first.
   let [x, y, row] = [0, 0, 0];
@@ -174,8 +188,5 @@ export async function makeReel(scene: Scene, extra: Node[], images: Map<string, 
     }
     c.restore();
   }
-  const sheet = await createImageBitmap(canvas);
-  // Hand the memory back now: phones allow only so much canvas at once.
-  canvas.width = canvas.height = 0;
-  return { sheet, back, front, settled };
+  return { sheet: canvas, back, front, settled };
 }

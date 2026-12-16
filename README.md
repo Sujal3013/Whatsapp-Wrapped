@@ -43,7 +43,7 @@ npx vercel --prod                                            # goes online
 3. If the opening is slow to encode, the worker films it again on the main processor and keeps whichever was faster. The browser console shows the speeds.
 4. Scenes change on the beat, and `mp4.ts` writes the file with its index first.
 
-If you change an animation in `globals.css`, change it in `motion.ts` too. Making videos and the share menu both need HTTPS, or `localhost`.
+The film on screen uses the same drawing code, so a change in `motion.ts` changes both. Keep it on one canvas: as separate animated elements it needed up to 70 graphics layers, more than many phones can hold. Making videos and the share menu both need HTTPS, or `localhost`.
 
 ## Claude or Gemini
 
@@ -90,7 +90,8 @@ Keep it that way: no analytics, ads or third-party scripts on this page. The Con
 | `src/lib/scene.ts` | Draws every scene once; `SceneView.tsx` draws it on screen and `paint.ts` draws the share image |
 | `src/lib/ai.ts`, `gemini.ts` | The AI request. It picks from fixed options, writes the title and captions, and never invents colours |
 | `src/lib/video.ts`, `video.worker.ts` | Makes the whole film as a video on the user's device |
-| `src/lib/sprites.ts`, `motion.ts`, `mp4.ts` | Draws each scene's pictures once, moves them like `globals.css` does, and writes the MP4 file |
+| `src/lib/sprites.ts`, `motion.ts`, `mp4.ts` | Draws each scene's pictures once, works out how they move, and writes the MP4 file |
+| `src/lib/stage.ts`, `src/components/SceneView.tsx` | Draws each moment on one canvas, on screen and for the video |
 | `src/lib/banter.ts`, `src/components/Loading.tsx` | What the cast says to each other while a film is made |
 | `src/lib/file.ts` | Reads the zip, including the Zip64 format used above 4 GB, and catches damaged files |
 | `src/lib/usage.ts`, `scripts/usage.mjs` | Records what each AI call used, and reports the totals |

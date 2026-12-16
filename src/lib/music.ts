@@ -385,13 +385,22 @@ export function render(id: Music): Promise<Rendered> {
   return mine.made;
 }
 
+/** Runs the jobs a few at a time, as each section needs a thread and some memory, and phones have little of both. */
+async function few(jobs: (() => Promise<void>)[]) {
+  const queue = [...jobs];
+  const lanes = Math.max(2, Math.min(8, navigator.hardwareConcurrency || 4));
+  await Promise.all(Array.from({ length: lanes }, async () => {
+    for (let job = queue.shift(); job; job = queue.shift()) await job();
+  }));
+}
+
 async function compose(track: Track): Promise<Rendered> {
   const bar = (4 * 60 * RATE) / track.bpm;
   const loop = Math.round(BARS * bar);
   const layers = LAYERS.map(() => new AudioBuffer({ length: loop, numberOfChannels: 2, sampleRate: RATE }));
-  await Promise.all(
+  await few(
     LAYERS.flatMap((layer, n) =>
-      Array.from({ length: BARS / SECTION }, async (_, s) => {
+      Array.from({ length: BARS / SECTION }, (_, s) => async () => {
         const first = s * SECTION;
         const c = new OfflineAudioContext(2, Math.ceil(SECTION * bar) + TAIL * RATE, RATE);
         const k = new Kit(c, track, [0.3, 0.1, 0.42][n], first);
@@ -469,6 +478,10 @@ class Player {
   private master: GainNode | null = null;
   private now: { id: Music; layers: Record<Layer, GainNode>; sources: AudioBufferSourceNode[]; out: GainNode } | null = null;
   private wanted: Music | null = null;
+  /** Goes up with every play and stop, so a song still being made can't start after it's no longer wanted. */
+  private turn = 0;
+  /** Only one tab of the app plays at a time. */
+  private tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("yap-talkies-music");
   private levels: [number, number, number] = [1, 1, 1];
   private volume = 1;
   muted = false;
@@ -476,6 +489,8 @@ class Player {
   unlock() {
     if (!this.ctx) {
       if (typeof AudioContext === "undefined") return;
+      this.tabs?.addEventListener("message", () => this.stop());
+      addEventListener("pagehide", () => this.stop());
       this.ctx = new AudioContext();
       const squash = this.ctx.createDynamicsCompressor();
       squash.threshold.value = -10;
@@ -494,14 +509,16 @@ class Player {
     this.unlock();
     if (!this.ctx || !this.master || (this.now?.id === id && this.wanted === id)) return;
     this.wanted = id;
+    const mine = ++this.turn;
     let buffers: Rendered;
     try {
       buffers = await render(id);
     } catch {
       return; // The film works without sound.
     }
-    if (this.wanted !== id) return;
-    this.fadeOut(0.5);
+    if (this.turn !== mine) return;
+    this.fadeOut(0.1);
+    this.tabs?.postMessage("playing");
     const { ctx } = this;
     const out = ctx.createGain();
     out.gain.setValueAtTime(0, ctx.currentTime);
@@ -534,7 +551,15 @@ class Player {
   }
   stop() {
     this.wanted = null;
-    this.fadeOut(0.8);
+    this.turn++;
+    this.fadeOut(0.4);
+  }
+  /** Ends this player for good, when an edited version takes over during development. */
+  close() {
+    this.stop();
+    this.tabs?.close();
+    void this.ctx?.close();
+    this.ctx = this.master = null;
   }
 
   /** Follow the film. */
@@ -555,4 +580,7 @@ class Player {
     this.apply();
   }
 }
+const home = globalThis as { yapPlayer?: { close(): void } };
+home.yapPlayer?.close();
 export const player = new Player();
+home.yapPlayer = player;

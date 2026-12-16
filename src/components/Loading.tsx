@@ -4,12 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import type { Line } from "@/lib/banter";
 import { buddy, type Face } from "@/lib/buddy";
 import { PAIR } from "./Landing";
-import { Art, useFonts } from "./SceneView";
+import { Cast, useFonts } from "./SceneView";
 
 const CREW = { film: "", music: "warm", tint: "coral", youWear: "headphones", theyWear: "cap", motion: "bouncy", lead: "split" } as const;
 /** Seconds for one message, half of it spent typing. */
 const TURN = 1.8;
 const SHOWN = 3;
+const VIEW: [number, number, number] = [-390, -400, 780];
 /** Seconds before offering a way out of a slow answer. */
 const PATIENCE = 18;
 const STEPS: [until: number, text: string][] = [[3, "Reading the numbers"], [6, "Picking the cast"], [11, "Writing the script"], [Infinity, "Adding the music"]];
@@ -53,8 +54,8 @@ export default function Loading({ text, making }: { text: string; making?: Makin
           )}
         </div>
       )}
-      <div className="film relative mt-3 h-[min(12rem,26dvh)] w-[min(21rem,86vw)] justify-self-center" aria-hidden>
-        {ready && <Art nodes={cast} h={430} view={[-390, -400, 780]} fit="xMidYMax meet" />}
+      <div className="relative mt-3 h-[min(12rem,26dvh)] w-[min(21rem,86vw)] justify-self-center" aria-hidden>
+        {ready > 0 && <Cast nodes={cast} h={430} view={VIEW} />}
       </div>
       <div className="mt-4 grid h-32 content-start justify-items-center gap-3 text-center">
         <p key={step} className="cut-in text-3xl font-extrabold" aria-live="polite">{step}</p>

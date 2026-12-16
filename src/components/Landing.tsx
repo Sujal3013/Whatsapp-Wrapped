@@ -5,12 +5,12 @@ import { APP_NAME, TAGLINE, YEAR } from "@/lib/config";
 import { CREAM, LEAF, PINE, SKIES, type Look } from "@/lib/look";
 import { bubble, doodles, g, line, oval, path, rect, type Node } from "@/lib/shapes";
 import type { Person } from "@/lib/story";
-import { Art, useFonts } from "./SceneView";
+import { Art, Cast, useFonts } from "./SceneView";
 
 const look: Look = { film: "", music: "warm", tint: "coral", youWear: "headphones", theyWear: "beanie", motion: "bouncy", lead: "split" };
 export const PAIR: [Person, Person] = [{ name: "Rahul", you: false, n: 0 }, { name: "You", you: true, n: 0 }];
 
-const SUN = [g([path(oval(0, 0, 330), "#FFC247", { opacity: 0.35 }), path(oval(0, 0, 255), ["#FFD56B", "#FFB64A"], { span: [-255, 255] })], { x: 0, y: -210, anim: "grow" })];
+const SUN = [g([path(oval(0, 0, 330), "#FFC247", { opacity: 0.35 }), path(oval(0, 0, 255), ["#FFD56B", "#FFB64A"], { span: [-255, 255] })], { x: 0, y: -210 })];
 
 const say = (text: string, x: number, y: number, size: number, fill: string): Node => ({ type: "text", text, x, y, size, weight: 800, fill, anchor: "middle" });
 
@@ -56,8 +56,8 @@ export default function Landing({ onStart, onSample }: { onStart: () => void; on
   const ready = useFonts();
   const [before, after] = TAGLINE.split("yapping, ");
   return (
-    <main className="film relative flex min-h-dvh flex-col overflow-hidden" style={{ background: `linear-gradient(${SKIES.dawn.top}, ${SKIES.dawn.bottom} 75%)` }}>
-      {ready && <div className="absolute inset-0" aria-hidden><Art nodes={SKY} h={1900} fit="xMidYMin slice" /></div>}
+    <main className="relative flex min-h-dvh flex-col overflow-hidden" style={{ background: `linear-gradient(${SKIES.dawn.top}, ${SKIES.dawn.bottom} 75%)` }}>
+      <div className="absolute inset-0" aria-hidden><Art nodes={SKY} h={1900} fit="xMidYMin slice" /></div>
       <div className="relative z-10 mx-auto w-full max-w-3xl px-6 pt-5 text-center">
         <p className="text-2xl font-extrabold tracking-[-0.02em]">{APP_NAME}</p>
         <h1 className="hero mt-[clamp(.5rem,2.4dvh,2rem)] text-[clamp(2.3rem,min(11.4vw,7.6dvh),5.4rem)] leading-[1.02] font-extrabold tracking-[-0.035em] text-balance">
@@ -78,9 +78,9 @@ export default function Landing({ onStart, onSample }: { onStart: () => void; on
       </div>
       <div className="relative mt-auto min-h-48 flex-1" aria-hidden>
         <svg viewBox="0 0 100 20" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 h-[42%] w-full"><path d="M0 8Q28 -2 60 6T100 4V20H0Z" fill={SKIES.dawn.hill} /></svg>
-        {ready && <Art nodes={SUN} h={660} view={VIEW} fit="xMidYMax meet" />}
+        <Art nodes={SUN} h={660} view={VIEW} fit="xMidYMax meet" />
         <svg viewBox="0 0 100 20" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 h-[24%] w-full"><path d="M0 5Q50 -3 100 5V20H0Z" fill={SKIES.dawn.ground} /></svg>
-        {ready && <Art nodes={CAST} h={660} view={VIEW} fit="xMidYMax meet" />}
+        {ready > 0 && <Cast nodes={CAST} h={660} view={VIEW} />}
       </div>
       <div className="relative z-10 -mt-px px-4 pb-3 text-center text-balance" style={{ background: SKIES.dawn.ground }}>
         <p className="font-bold">Your messages and names never leave your device.</p>

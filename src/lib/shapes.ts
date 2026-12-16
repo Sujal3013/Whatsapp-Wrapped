@@ -7,7 +7,7 @@ export type Fill = string | [top: string, bottom: string];
 export type Anim =
   | "rise" | "pop" | "fade" | "drop" | "tip" | "grow"
   | "bob" | "sway" | "blink" | "wave" | "float" | "twinkle" | "glow"
-  /** Landing page only, so videos don't know them. */
+  /** Landing page only. */
   | "clap" | "yap";
 
 export interface G {

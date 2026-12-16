@@ -11,8 +11,11 @@ export function storyFont() {
   }
   return family;
 }
-/** Loads every weight used in the scenes, so text is measured with the right font. */
-export const fontsReady = () => Promise.all([500, 600, 700, 800].map((w) => document.fonts.load(`${w} 40px ${storyFont()}`, "Aa"))).then(() => undefined);
+let loading: Promise<boolean> | null = null;
+/** Whether every weight used in the scenes came through. Never fails, however bad the connection. */
+export const fontsArrived = () => (loading ??= Promise.all([500, 600, 700, 800].map((w) => document.fonts.load(`${w} 40px ${storyFont()}`, "Aa"))).then(() => true, () => false));
+/** Waits for the fonts, but not for long: the phone's own font is better than an empty screen. */
+export const fontsReady = () => Promise.race([fontsArrived(), new Promise((r) => setTimeout(r, 2500))]).then(() => undefined);
 
 export const measure: Measure = (text, size, weight) => {
   ruler ??= document.createElement("canvas").getContext("2d")!;
@@ -59,19 +62,20 @@ export function emojiArt(emoji: string, sticker = false) {
 /** Drawn size of the emoji picture for a wanted emoji size. */
 export const EMOJI_BOX = 320 / 230;
 
-const urlsIn = (nodes: Node[]): string[] => nodes.flatMap((n) => (n.type === "g" ? urlsIn(n.nodes) : n.type === "image" ? [n.url] : []));
+export const urlsIn = (nodes: Node[]): string[] => nodes.flatMap((n) => (n.type === "g" ? urlsIn(n.nodes) : n.type === "image" ? [n.url] : []));
 
-export const loadImages = async (urls: string[]) =>
-  new Map(
-    await Promise.all(
-      urls.map(async (url) => {
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        return [url, image] as const;
-      }),
-    ),
+/** Opens pictures. One that won't open is left out. */
+export async function loadImages(urls: string[]) {
+  const images = new Map<string, HTMLImageElement>();
+  await Promise.all(
+    urls.map(async (url) => {
+      const image = new Image();
+      image.src = url;
+      await image.decode().then(() => images.set(url, image), () => {});
+    }),
   );
+  return images;
+}
 
 /** Paints a whole scene as the image people share. */
 export async function paint(canvas: HTMLCanvasElement, scene: Scene, site: string) {
@@ -115,7 +119,8 @@ export function draw(c: CanvasRenderingContext2D, n: Node, images: Map<string, H
     const s = n.size * EMOJI_BOX;
     c.drawImage(emojiArt(n.emoji, n.sticker).canvas, -s / 2, -s / 2, s, s);
   } else {
-    const image = images.get(n.url)!;
+    const image = images.get(n.url);
+    if (!image) return c.restore();
     c.beginPath();
     c.rect(n.x, n.y, n.w, n.h);
     c.clip();

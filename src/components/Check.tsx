@@ -8,6 +8,7 @@ import type { Span } from "@/lib/coverage";
 import { suggestNames } from "@/lib/names";
 import type { DateOrder } from "@/lib/parser";
 import type { Stats } from "@/lib/stats";
+import { inPlainWords } from "@/lib/plain";
 import { buildPayload, dateLabel } from "@/lib/story";
 import MediaPicker from "./MediaPicker";
 
@@ -57,7 +58,7 @@ export default function Check({ summary, initial, googleLearns, getStats, getIma
   const [withMedia, setWithMedia] = useState<boolean | null>(initial?.withMedia ?? (hasMedia ? null : false));
   const [photos, setPhotos] = useState<Picture[]>(initial?.photos ?? []);
   const [stickers, setStickers] = useState<Picture[]>(initial?.stickers ?? []);
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<ReturnType<typeof inPlainWords> | null>(null);
   const who = useRef<HTMLDivElement>(null);
   const media = useRef<HTMLDivElement>(null);
 
@@ -161,7 +162,7 @@ export default function Check({ summary, initial, googleLearns, getStats, getIma
         </label>
         <p className="mt-2 leading-snug">
           {useAi
-            ? `AI only gets anonymous numbers and your top emojis, never names or messages. We may keep them for up to 30 days${googleLearns ? ", and Google may use them to improve its products" : ""}.`
+            ? `AI gets numbers and emojis, never your messages or names. We may keep them for up to 30 days${googleLearns ? ", and Google may use them to improve its products" : ""}.`
             : "Nothing is sent. Your film will use our ready-made captions."}
         </p>
         {useAi && choices && (
@@ -170,11 +171,26 @@ export default function Check({ summary, initial, googleLearns, getStats, getIma
             onToggle={async (e) => {
               if (!e.currentTarget.open) return;
               const stats = await getStats(rename);
-              if (stats) setSent(JSON.stringify(buildPayload(stats, choices.me, choices), null, 2));
+              if (stats) setSent(inPlainWords(buildPayload(stats, choices.me, choices)));
             }}
           >
-            <summary className="py-2 font-bold">See exactly what is sent</summary>
-            <pre className="mt-1 max-h-72 overflow-auto rounded-2xl bg-card p-4 text-sm">{sent ?? "Working it out…"}</pre>
+            <summary className="py-2 font-bold">See what is sent</summary>
+            <div className="mt-1 rounded-2xl bg-card p-4 leading-snug">
+              {sent ? (
+                <>
+                  <p className="font-extrabold">What AI gets</p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-5">
+                    {sent.map(({ title, text }) => <li key={title}><strong>{title}:</strong> {text}</li>)}
+                  </ul>
+                  <p className="mt-4 font-extrabold">What AI never gets</p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-5">
+                    <li>Your messages</li>
+                    <li>Names or phone numbers</li>
+                    <li>Photos or stickers</li>
+                  </ul>
+                </>
+              ) : "Working it out…"}
+            </div>
           </details>
         )}
       </Section>

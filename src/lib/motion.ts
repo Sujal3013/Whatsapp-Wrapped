@@ -3,7 +3,6 @@ import type { Anim } from "./shapes";
 
 /**
  * The film's movements as plain maths, so a video frame can be drawn for any moment.
- * Keep in step with the keyframes in globals.css, which move the same scenes on screen.
  */
 type Curve = [number, number, number, number];
 const EASE: Curve = [0.25, 0.1, 0.25, 1];
@@ -65,14 +64,29 @@ export function move(anim: Anim, t: number, motion: Motion, from: number, out: M
     }
     return;
   }
-  if (t < 0) return;
+  if (t < 0) {
+    if (anim === "yap") out.alpha = 0;
+    return;
+  }
   if (anim === "bob") out.y = -7 * swing(t, 1.2);
   else if (anim === "sway") out.rot = mix(-1.8, 1.8, swing(t, 3.6));
   else if (anim === "float") out.y = mix(8, -12, swing(t, 3.4));
   else if (anim === "wave") out.rot = mix(-14, 18, swing(t, 0.7));
   else if (anim === "twinkle") out.alpha = mix(0.25, 1, swing(t, 2.4));
   else if (anim === "glow") out.sx = out.sy = mix(1, 1.04, swing(t, 4));
-  else if (anim === "blink") {
+  else if (anim === "clap") {
+    // Snaps shut, waits, and opens again.
+    const p = (t % 3.6) / 3.6;
+    out.rot = p < 0.62 ? -24 : p < 0.68 ? mix(-24, 0, ease(EASE, (p - 0.62) / 0.06)) : p < 0.74 ? 0 : p < 0.88 ? mix(0, -24, ease(EASE, (p - 0.74) / 0.14)) : -24;
+  } else if (anim === "yap") {
+    // A message pops up, stays a moment and drifts away.
+    const p = (t % 8) / 8;
+    const up = ease(PAN, Math.min(1, p / 0.06));
+    const gone = ease(EASE, Math.max(0, Math.min(1, (p - 0.26) / 0.07)));
+    out.alpha = up * (1 - gone);
+    out.sx = out.sy = mix(0.3, 1, up);
+    out.y = mix(40, 0, up) - 120 * gone;
+  } else if (anim === "blink") {
     const p = (t % 4.6) / 4.6;
     if (p > 0.94) out.sy = p < 0.97 ? mix(1, 0.08, ease(EASE, (p - 0.94) / 0.03)) : mix(0.08, 1, ease(EASE, (p - 0.97) / 0.03));
   }

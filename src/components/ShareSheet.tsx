@@ -125,7 +125,7 @@ function Card({ label, on, onPick, children }: { label: string; on: boolean; onP
 const Still = memo(function Still({ slide, look }: { slide: Slide; look: Look }) {
   const scene = useMemo(() => buildScene(slide, look, measure), [slide, look]);
   const nodes = useMemo(() => [...scene.back, ...scene.front, footer(scene, site())], [scene]);
-  return <Art nodes={nodes} h={scene.h} className="still" />;
+  return <Art nodes={nodes} h={scene.h} />;
 });
 
 /** The finished image, drawn ahead of the tap: phones only open the share menu straight after one. */
@@ -211,7 +211,9 @@ function useFilm(id: string, slides: Slide[], look: Look, films: Map<string, Fil
 /** Flicks through the scenes like a trailer, follows along while the video is made, then plays it. */
 function FilmCard({ slides, look, film }: { slides: Slide[]; look: Look; film: FilmJob }) {
   const [tick, setTick] = useState(0);
+  const [started, setStarted] = useState(false);
   const { stage } = film;
+  useEffect(() => { if (stage.at !== "done") setStarted(false); }, [stage.at]);
   useEffect(() => {
     if (stage.at !== "ready" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = setInterval(() => setTick((t) => t + 1), 1600);
@@ -220,7 +222,9 @@ function FilmCard({ slides, look, film }: { slides: Slide[]; look: Look; film: F
   if (stage.at === "done") {
     return (
       <>
-        <video ref={film.video} src={stage.url} playsInline className="absolute inset-0 size-full object-cover" onPlay={() => film.onPlaying(true)} onPause={() => film.onPlaying(false)} aria-label="Your film" />
+        <video ref={film.video} src={stage.url} playsInline className="absolute inset-0 size-full object-cover" onPlay={() => film.onPlaying(true)} onPause={() => film.onPlaying(false)} onPlaying={() => setStarted(true)} aria-label="Your film" />
+        {/* iPhones show nothing until a video first plays, so the opening stands in for it. */}
+        {!started && <Still slide={slides[0]} look={look} />}
         {!film.playing && <PlayMark />}
       </>
     );

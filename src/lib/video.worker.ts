@@ -1,7 +1,7 @@
 import type { Motion } from "./look";
-import { ease, move, PAN, type Moved } from "./motion";
 import { writeMp4, type Sample } from "./mp4";
-import type { Reel, Step } from "./sprites";
+import type { Reel } from "./sprites";
+import { CAMERA, moment } from "./stage";
 
 export type ToWorker =
   | { type: "start"; video: VideoEncoderConfig; px: number; motion: Motion; seconds: number; audio: { config: AudioEncoderConfig; left: Float32Array<ArrayBuffer>; right: Float32Array<ArrayBuffer> } | null }
@@ -17,8 +17,6 @@ export type FromWorker =
 const FPS = 30;
 /** Slower than this many frames a second, it's worth trying the other way of encoding. */
 const BRISK = 45;
-const CAMERA = 0.8;
-const SKY = 0.6;
 
 let job: Extract<ToWorker, { type: "start" }>;
 /** A canvas with its encoder. Usually both on the graphics chip, sometimes faster on the main processor. */
@@ -48,8 +46,6 @@ const fail = (e: unknown) => {
 };
 const bytes = (d: AllowSharedBufferSource) => (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice() : new Uint8Array(d).slice());
 
-const moved: Moved = { y: 0, rot: 0, sx: 1, sy: 1, alpha: 1 };
-
 function makeRig(config: VideoEncoderConfig, plain: boolean): Rig {
   const canvas = new OffscreenCanvas(config.width, config.height);
   const made: Rig = {
@@ -70,48 +66,6 @@ function makeRig(config: VideoEncoderConfig, plain: boolean): Rig {
   };
   made.encoder.configure(config);
   return made;
-}
-
-function play(steps: Step[], sheet: ImageBitmap, t: number, alpha: number) {
-  const { c } = rig;
-  for (const step of steps) {
-    if ("pic" in step) {
-      const p = step.pic;
-      c.globalAlpha = alpha;
-      c.drawImage(sheet, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
-      continue;
-    }
-    move(step.anim, t - step.delay, job.motion, step.from, moved);
-    const { y, rot, sx, sy, alpha: own } = moved;
-    if (own * alpha < 0.004) continue;
-    c.save();
-    c.transform(...step.m);
-    if (y) c.translate(0, y);
-    if (rot) c.rotate((rot * Math.PI) / 180);
-    if (sx !== 1 || sy !== 1) c.scale(sx, sy);
-    play(step.kids, sheet, t, alpha * own);
-    c.restore();
-  }
-}
-
-/** Draws one moment, with the camera move from the scene before. */
-function frame(reel: Reel, t: number) {
-  const { px } = job;
-  const { c } = rig;
-  const width = rig.canvas.width / px;
-  const old = before;
-  c.setTransform(px, 0, 0, px, 0, 0);
-  if (old && t < SKY) {
-    play(old.reel.back, old.reel.sheet, old.seconds + t, 1);
-    play(reel.back, reel.sheet, t, t / SKY);
-  } else play(reel.back, reel.sheet, t, 1);
-  if (old && t < CAMERA) {
-    const x = ease(PAN, t / CAMERA) * width;
-    c.setTransform(px, 0, 0, px, -x * px, 0);
-    play(old.reel.front, old.reel.sheet, old.seconds + t, 1);
-    c.setTransform(px, 0, 0, px, (width - x) * px, 0);
-  }
-  play(reel.front, reel.sheet, t, 1);
 }
 
 const room = () =>
@@ -139,7 +93,7 @@ async function shoot({ reel, from, seconds }: Extract<ToWorker, { type: "scene" 
   const busy = first + Math.ceil(Math.max(before ? CAMERA : 0, Math.min(reel.settled - ahead, seconds)) * FPS);
   for (let f = first; f < end && !failed; ) {
     const step = f < busy ? 1 : Math.min(idle, end - f);
-    frame(reel, f / FPS - from + ahead);
+    moment(rig.c, { reel, before, dir: 1 }, f / FPS - from + ahead, { px: job.px, width: rig.canvas.width / job.px, motion: job.motion });
     while (rig.encoder.encodeQueueSize > 3 && !failed) await room();
     if (failed) return 0;
     const picture = new VideoFrame(rig.canvas, { timestamp: Math.round((f * 1e6) / FPS), duration: Math.round((step * 1e6) / FPS) });

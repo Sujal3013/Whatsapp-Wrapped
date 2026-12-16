@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MUSIC } from "@/lib/look";
 import { player } from "@/lib/music";
 import { measure } from "@/lib/paint";
-import { buildScene, H, W } from "@/lib/scene";
+import { buildScene, W, type Scene } from "@/lib/scene";
 import { buildSlides, type Slide } from "@/lib/story";
 import type { Film } from "@/lib/video";
 import type { Wrapped } from "./App";
@@ -39,7 +39,8 @@ export default function Story({ wrapped, sample, onExit, onNew }: Props) {
   const [guesses, setGuesses] = useState<Record<string, string>>({});
   const [calm, setCalm] = useState(false);
   const [muted, setMuted] = useState(player.muted);
-  const [h, setH] = useState(H);
+  /** Height of this screen in scene units. 0 until it's measured. */
+  const [h, setH] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
   const films = useRef(new Map<string, Film>());
   const pressed = useRef(0);
@@ -56,16 +57,36 @@ export default function Story({ wrapped, sample, onExit, onNew }: Props) {
     const el = frame.current!;
     const fit = () => setH(Math.round(Math.min(2500, Math.max(1500, (el.clientHeight / el.clientWidth) * W))));
     fit();
-    const watch = new ResizeObserver(fit);
+    // Phones resize in many small steps as their toolbars slide away, so wait until it's over.
+    let id = 0;
+    const watch = new ResizeObserver(() => {
+      clearTimeout(id);
+      id = window.setTimeout(fit, 150);
+    });
     watch.observe(el);
-    return () => watch.disconnect();
+    return () => {
+      clearTimeout(id);
+      watch.disconnect();
+    };
   }, []);
 
   const prefix = guess ? (guess === slide.guess!.answer ? "You got it!" : "Not quite!") : undefined;
-  const scene = useMemo(
-    () => (fonts ? buildScene(slide, look, measure, { h, asking: waiting, prefix }) : null),
-    [fonts, slide, look, h, waiting, prefix],
-  );
+  // Each scene is laid out once, so the one drawn ahead is the very one shown when its turn comes.
+  const layOut = useMemo(() => {
+    const made = new Map<string, Scene>();
+    return (s: Slide, asking: boolean, said?: string) => {
+      const key = [s.id, asking, said].join();
+      const scene = made.get(key) ?? buildScene(s, look, measure, { h, asking, prefix: said });
+      made.set(key, scene);
+      return scene;
+    };
+    // Laid out afresh when the fonts arrive, because text is measured with them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fonts, slides, look, h]);
+  const ready = fonts > 0 && h > 0;
+  const scene = ready ? layOut(slide, waiting, prefix) : null;
+  const following = waiting ? undefined : slides[index + 1];
+  const next = ready && following ? layOut(following, !!following.guess && !guesses[following.id]) : undefined;
 
   useEffect(() => setCalm(matchMedia("(prefers-reduced-motion: reduce)").matches), []);
   useEffect(() => {
@@ -104,8 +125,8 @@ export default function Story({ wrapped, sample, onExit, onNew }: Props) {
 
   return (
     <main className="grid h-dvh place-items-center bg-[#06191A]">
-      <div ref={frame} className="relative h-full w-full overflow-hidden select-none sm:aspect-9/16 sm:h-[min(100dvh-2rem,56rem)] sm:w-auto sm:rounded-[2rem]">
-        {scene && <SceneView scene={scene} shot={`${slide.id}-${waiting}`} dir={dir} label={slide.label} motion={look.motion} paused={held || sharing} />}
+      <div ref={frame} className="relative h-full w-full overflow-hidden bg-linear-to-b from-[#FFE7C9] to-[#FFF7E8] select-none sm:aspect-9/16 sm:h-[min(100dvh-2rem,56rem)] sm:w-auto sm:rounded-[2rem]">
+        {scene && <SceneView scene={scene} next={next} shot={`${slide.id}-${waiting}`} dir={dir} label={slide.label} motion={look.motion} paused={held || sharing} />}
 
         {/* These cover the scene, so they step aside while a guess needs tapping. No focus outline: cut off by the
             frame, it looks like a line down the screen. Keyboards use the arrow keys instead. */}
