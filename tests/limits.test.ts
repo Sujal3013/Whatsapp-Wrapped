@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("../src/lib/db", () => ({ database: async () => null }));
-const { dayEnds, fairShare, freeModels, rest, takeTurn } = await import("../src/lib/limits");
+const { dayEnds, fairShare, freeModels, limitHeaders, rest, takeTurn } = await import("../src/lib/limits");
 const { readLimit } = await import("../src/lib/gemini");
 
 const NOW = Date.UTC(2026, 11, 16, 10, 0, 5);
@@ -46,9 +46,19 @@ describe("free limits", () => {
     expect(readLimit(body("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"))).toEqual({ daily: false, retryMs: 23_400 });
     expect(readLimit(null)).toEqual({ daily: false, retryMs: null });
   });
+  it("says how many turns are left, and when they come back", () => {
+    const hour = String(Math.ceil(NOW / 1000) + 3600);
+    expect(limitHeaders(fairShare.look("c"))).toEqual({ "X-RateLimit-Limit": "15", "X-RateLimit-Remaining": "15", "X-RateLimit-Reset": hour });
+    for (let i = 0; i < 3; i++) fairShare.take("c");
+    expect(limitHeaders(fairShare.look("c"))["X-RateLimit-Remaining"]).toBe("12");
+    for (let i = 0; i < 30; i++) fairShare.take("c");
+    expect(limitHeaders(fairShare.look("c"))["X-RateLimit-Remaining"]).toBe("0");
+    vi.setSystemTime(NOW + 3_601_000);
+    expect(fairShare.take("c").remaining).toBe(14);
+  });
   it("shares fairly between addresses, and tries the wanted model first", () => {
-    expect(Array.from({ length: 20 }, () => fairShare("a")).filter(Boolean)).toHaveLength(15);
-    expect(fairShare("b")).toBe(true);
+    expect(Array.from({ length: 20 }, () => fairShare.take("a").ok).filter(Boolean)).toHaveLength(15);
+    expect(fairShare.take("b").ok).toBe(true);
     expect(freeModels("gemini-3.6-flash")).toEqual(["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"]);
   });
 });

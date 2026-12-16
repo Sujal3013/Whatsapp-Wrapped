@@ -103,17 +103,32 @@ export async function rest(model: string, limit: { daily: boolean; retryMs: numb
  */
 function perHour(limit: number) {
   const people = new Map<string, { n: number; until: number }>();
-  return (address: string, now = Date.now()) => {
-    if (people.size > 5000) for (const [k, v] of people) if (v.until < now) people.delete(k);
-    const seen = people.get(address);
-    if (!seen || seen.until < now) {
-      people.set(address, { n: 1, until: now + 60 * MINUTE });
-      return true;
-    }
-    return ++seen.n <= limit;
+  const share = (n: number, until: number): Share => ({ ok: n <= limit, limit, remaining: Math.max(0, limit - n), reset: until });
+  return {
+    take(address: string, now = Date.now()) {
+      if (people.size > 5000) for (const [k, v] of people) if (v.until < now) people.delete(k);
+      let seen = people.get(address);
+      if (!seen || seen.until < now) people.set(address, (seen = { n: 0, until: now + 60 * MINUTE }));
+      seen.n++;
+      return share(seen.n, seen.until);
+    },
+    /** Where an address stands, without using up a turn. */
+    look(address: string, now = Date.now()) {
+      const seen = people.get(address);
+      return seen && seen.until >= now ? share(seen.n, seen.until) : share(0, now + 60 * MINUTE);
+    },
   };
 }
+export interface Share { ok: boolean; limit: number; remaining: number; /** Milliseconds since 1970. */ reset: number }
+
+/** The usual headers for telling a caller where it stands. Reset is in seconds since 1970. */
+export const limitHeaders = (s: Share) => ({
+  "X-RateLimit-Limit": String(s.limit),
+  "X-RateLimit-Remaining": String(s.remaining),
+  "X-RateLimit-Reset": String(Math.ceil(s.reset / 1000)),
+});
+
 /** AI films for one address. Over it, films still play, with ready-made captions. */
 export const fairShare = perHour(15);
 /** Requests of any kind from one address. More than this is a script, and it may not touch the database. */
-export const notFlooding = perHour(90);
+export const requests = perHour(90);
