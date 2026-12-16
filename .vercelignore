@@ -1,0 +1,13 @@
+# Nothing here is uploaded to Vercel. It skips .env.local and node_modules by itself.
+.next
+.env*
+!.env.example
+test_data
+tests
+scripts
+ai-usage.jsonl
+*.tsbuildinfo
+# Never upload real chats
+*.zip
+*chat*.txt
+*Chat*.txt

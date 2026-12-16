@@ -1,0 +1,15 @@
+node_modules
+.next
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
+# Never commit real chats
+*.zip
+*chat*.txt
+*Chat*.txt
+ai-usage.jsonl
+test_data
+.vercel
+.env*
+!.env.example
