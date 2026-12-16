@@ -200,7 +200,7 @@ export default function App({ googleLearns }: { googleLearns: boolean }) {
             const { busy: full, ...answer } = (await res.json()) as CaptionResult & { busy?: { back: number | null } };
             result = answer;
             busy.current = full ?? null;
-          }
+          } else busy.current = { back: res.status === 429 ? Date.now() + 3_600_000 : null };
           if (result.source === "ai") answers.current.set(key, result);
         } catch {
           // Offline, slow or skipped: the built-in captions are already in place.

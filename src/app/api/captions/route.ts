@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 import { aiAllowedIn, aiCaptions, aiEnabled, questionKey, type Written } from "@/lib/ai";
 import { PayloadSchema, templateCaptions } from "@/lib/captions";
 import { knownAnswer, saveWrapped } from "@/lib/db";
-import { fairShare } from "@/lib/limits";
+import { fairShare, notFlooding } from "@/lib/limits";
 import { recordUsage } from "@/lib/usage";
 
 export const maxDuration = 60;
@@ -18,6 +18,8 @@ function fromHere(request: Request) {
 
 export async function POST(request: Request) {
   if (!fromHere(request)) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
+  if (!notFlooding(ip)) return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "3600" } });
   const body = await request.text();
   if (body.length > 4000) return NextResponse.json({ error: "Too large" }, { status: 413 });
   let json: unknown;
@@ -36,18 +38,19 @@ export async function POST(request: Request) {
     return NextResponse.json(known);
   }
 
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
   let written: Written = { result: null };
+  let keep = true;
   if (!aiEnabled()) console.log("[AI usage] not used: no API key is set for the chosen model");
   else if (!aiAllowedIn(request.headers.get("x-vercel-ip-country"))) console.log("[AI usage] not used: Google's free tier isn't allowed in this country");
   else if (!fairShare(ip)) {
     console.log("[AI usage] not used: many films from one address this hour");
     written = { result: null, busy: { back: Date.now() + 3_600_000 } };
+    keep = false; // Or one script could fill the free database.
   } else {
     written = await aiCaptions(parsed.data, (entry) => after(() => recordUsage(entry)));
     if (written.busy) console.log(`[AI usage] no free turn${written.busy.back ? " until " + new Date(written.busy.back).toISOString() : " right now"}, so this film uses ready-made captions`);
   }
   const result = written.result ?? templateCaptions(parsed.data);
-  after(() => saveWrapped(parsed.data, result, key));
+  if (keep) after(() => saveWrapped(parsed.data, result, key));
   return NextResponse.json({ ...result, busy: written.busy });
 }

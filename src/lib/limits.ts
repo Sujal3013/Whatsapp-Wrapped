@@ -98,18 +98,22 @@ export async function rest(model: string, limit: { daily: boolean; retryMs: numb
 }
 
 /**
- * Turns per address and hour, so one person or script can't use up everyone's share. Kept in this
- * server's memory only, because addresses are never stored. Not lower, because many phones on one
- * mobile network can share an address. Over it, films still play, with ready-made captions.
+ * Counts per address and hour, in this server's memory only, because addresses are never stored.
+ * Generous, because many phones on one mobile network can share an address.
  */
-const EACH = 15;
-const people = new Map<string, { n: number; until: number }>();
-export function fairShare(address: string, now = Date.now()) {
-  if (people.size > 5000) for (const [k, v] of people) if (v.until < now) people.delete(k);
-  const seen = people.get(address);
-  if (!seen || seen.until < now) {
-    people.set(address, { n: 1, until: now + 60 * MINUTE });
-    return true;
-  }
-  return ++seen.n <= EACH;
+function perHour(limit: number) {
+  const people = new Map<string, { n: number; until: number }>();
+  return (address: string, now = Date.now()) => {
+    if (people.size > 5000) for (const [k, v] of people) if (v.until < now) people.delete(k);
+    const seen = people.get(address);
+    if (!seen || seen.until < now) {
+      people.set(address, { n: 1, until: now + 60 * MINUTE });
+      return true;
+    }
+    return ++seen.n <= limit;
+  };
 }
+/** AI films for one address. Over it, films still play, with ready-made captions. */
+export const fairShare = perHour(15);
+/** Requests of any kind from one address. More than this is a script, and it may not touch the database. */
+export const notFlooding = perHour(90);
