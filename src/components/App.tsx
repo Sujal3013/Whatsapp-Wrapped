@@ -42,6 +42,8 @@ export default function App({ googleLearns }: { googleLearns: boolean }) {
   const chat = useRef<{ summary: Summary; choices?: Choices } | null>(null);
   /** Claude's answers for this visit. The same chat with the same choices isn't paid for twice. */
   const answers = useRef(new Map<string, CaptionResult>());
+  /** Set when the last film had to do without AI. `back` is when the free AI has room again, if known. */
+  const busy = useRef<{ back: number | null } | null>(null);
 
   const stop = useCallback(() => {
     worker.current?.terminate();
@@ -176,7 +178,10 @@ export default function App({ googleLearns }: { googleLearns: boolean }) {
     if (!stats) return show({ at: "upload", error: "Something went wrong. Try adding the chat again." });
     const payload = buildPayload(stats, c.me, c);
     let result = templateCaptions(payload);
-    if (c.useAi) {
+    const closed = (busy.current?.back ?? 0) > Date.now();
+    if (!closed || !c.useAi) busy.current = null;
+    // No point in making anyone wait for a no.
+    if (c.useAi && (!closed || answers.current.has(JSON.stringify(payload)))) {
       const key = JSON.stringify(payload);
       const known = answers.current.get(key);
       if (known) result = known;
@@ -191,7 +196,11 @@ export default function App({ googleLearns }: { googleLearns: boolean }) {
             body: key,
             signal: request.signal,
           });
-          if (res.ok) result = await res.json();
+          if (res.ok) {
+            const { busy: full, ...answer } = (await res.json()) as CaptionResult & { busy?: { back: number | null } };
+            result = answer;
+            busy.current = full ?? null;
+          }
           if (result.source === "ai") answers.current.set(key, result);
         } catch {
           // Offline, slow or skipped: the built-in captions are already in place.
@@ -226,6 +235,7 @@ export default function App({ googleLearns }: { googleLearns: boolean }) {
           key={screen.summary.order}
           summary={screen.summary}
           initial={chat.current?.choices}
+          busy={busy.current}
           googleLearns={googleLearns}
           getStats={getStats}
           getImages={getImages}

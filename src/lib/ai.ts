@@ -1,18 +1,23 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { AiResultSchema, mergeAi, type CaptionResult, type Payload } from "./captions";
 import { askGemini, GeminiError } from "./gemini";
+import { dayEnds, freeModels, rest, takeTurn } from "./limits";
 import { MUSIC, WEARS } from "./look";
 import { PERSONALITIES } from "./personalities";
-import { readUsage, type UsageEntry } from "./usage";
+import { readUsage, withinBudget, type UsageEntry } from "./usage";
 
 const claudeKey = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 const geminiKey = () => Boolean(process.env.GEMINI_API_KEY);
 
-/** CAPTION_MODEL decides which company answers. Without it, whichever key is set, Claude first. */
-const MODEL = process.env.CAPTION_MODEL || (!claudeKey() && geminiKey() ? "gemini-3.5-flash-lite" : "claude-opus-5-5");
+/**
+ * Free by default. Claude costs money, so it only answers when CAPTION_MODEL names it; a key that
+ * happens to be set is never enough.
+ */
+const MODEL = process.env.CAPTION_MODEL || "gemini-3.5-flash-lite";
 const PROVIDER: UsageEntry["provider"] = MODEL.startsWith("gemini") ? "google" : "anthropic";
 
 export const aiEnabled = () => (PROVIDER === "google" ? geminiKey() : claudeKey());
@@ -60,25 +65,84 @@ ${Object.entries(MUSIC).map(([id, m]) => `  - ${id}: ${m.hint}`).join("\n")}
 const { $schema: _, ...ANSWER_SCHEMA } = z.toJSONSchema(AiResultSchema);
 
 type Reply = { text: string; declined: boolean } & Pick<UsageEntry, "models" | "thinking">;
+type Log = (entry: UsageEntry) => void;
 
-/** Calls `onUsage` once, whatever happens, so every call can be accounted for. */
-export async function aiCaptions(payload: Payload, onUsage: (entry: UsageEntry) => void): Promise<CaptionResult | null> {
+export interface Written {
+  result: CaptionResult | null;
+  /** Set when AI had no room. `back` is when it has, if that's not within a minute or two. */
+  busy?: { back: number | null };
+}
+
+/** The same question gets the same key, until the instructions change. */
+export const questionKey = (payload: Payload) => createHash("sha256").update(SYSTEM).update(JSON.stringify(ANSWER_SCHEMA)).update(JSON.stringify(payload)).digest("hex");
+
+/** Writes the film's captions. Never throws: without an answer the film uses ready-made ones. */
+export async function aiCaptions(payload: Payload, log: Log): Promise<Written> {
+  const user = JSON.stringify(payload);
+  if (PROVIDER === "anthropic") {
+    if (!(await withinBudget())) {
+      console.log("[AI usage] not used: today's limit is reached. Raise AI_DAILY_LIMIT to allow more");
+      return { result: null, busy: { back: null } };
+    }
+    const answer = await attempt(() => askClaude(user), log).catch(() => null);
+    return { result: answer && mergeAi(payload, answer), ...(!answer && { busy: { back: null } }) };
+  }
+
+  // The browser waits 40 seconds, and an answer takes about 10.
+  const end = Date.now() + 33_000;
+  let daily = 0;
+  let tries = 0;
+  const models = freeModels(MODEL);
+  for (let round = 0; round < 2; round++) {
+    daily = 0;
+    let soon = false;
+    for (const model of models) {
+      const left = end - Date.now();
+      if (tries >= 3 || left < 9000) break;
+      const turn = await takeTurn(model);
+      if (turn !== "free") {
+        if (turn === "minute") soon = true;
+        else daily++;
+        continue;
+      }
+      tries++;
+      try {
+        const answer = await attempt(() => askGemini({ model, system: SYSTEM, user, schema: ANSWER_SCHEMA, timeout: Math.min(18_000, left) }), log);
+        if (answer) return { result: mergeAi(payload, answer) };
+      } catch (e) {
+        if (!(e instanceof GeminiError)) continue;
+        if (e.limit) {
+          await rest(model, e.limit);
+          if (e.limit.daily) daily++;
+          else soon = true;
+        } else if (e.status === 400 || e.status === 401 || e.status === 403) break; // A wrong key is wrong for every model.
+      }
+    }
+    // A new minute brings new turns. The loading screen has enough to say for a short wait.
+    const wait = 60_000 - (Date.now() % 60_000) + 300;
+    if (!soon || round || wait > 15_000 || end - Date.now() - wait < 12_000) break;
+    await new Promise((r) => setTimeout(r, wait));
+  }
+  return { result: null, busy: { back: daily === models.length ? dayEnds() : null } };
+}
+
+/** One call to one model, always logged. null when the answer can't be used. */
+async function attempt(ask: () => Promise<Reply>, log: Log) {
   const start = Date.now();
-  const log = (entry: Pick<UsageEntry, "outcome" | "models" | "thinking" | "error">) =>
-    onUsage({ createdAt: new Date(start), provider: PROVIDER, seconds: (Date.now() - start) / 1000, ...entry });
-
+  const note = (entry: Pick<UsageEntry, "outcome" | "models" | "thinking" | "error">) =>
+    log({ createdAt: new Date(start), provider: PROVIDER, seconds: (Date.now() - start) / 1000, ...entry });
   let reply: Reply;
   try {
-    const user = JSON.stringify(payload);
-    reply = PROVIDER === "google" ? await askGemini({ model: MODEL, system: SYSTEM, user, schema: ANSWER_SCHEMA }) : await askClaude(user);
+    reply = await ask();
   } catch (e) {
     const status = e instanceof Anthropic.APIError || e instanceof GeminiError ? e.status : undefined;
-    log({ outcome: "failed", models: [], thinking: null, error: e instanceof Error ? [e.name, status].filter(Boolean).join(" ") : "unknown" });
+    const why = e instanceof GeminiError && e.limit ? (e.limit.daily ? "daily limit" : "minute limit") : undefined;
+    note({ outcome: "failed", models: [], thinking: null, error: e instanceof Error ? [e.name, status, why].filter(Boolean).join(" ") : "unknown" });
     throw e;
   }
   const answer = reply.declined ? null : readAnswer(reply.text);
-  log({ outcome: reply.declined ? "declined" : answer ? "ok" : "unusable", models: reply.models, thinking: reply.thinking });
-  return answer && mergeAi(payload, answer);
+  note({ outcome: reply.declined ? "declined" : answer ? "ok" : "unusable", models: reply.models, thinking: reply.thinking });
+  return answer;
 }
 
 async function askClaude(user: string): Promise<Reply> {

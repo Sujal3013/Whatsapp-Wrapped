@@ -30,6 +30,8 @@ interface Props {
   summary: Summary;
   /** What the user chose last time, when they come back from the film. */
   initial?: Choices;
+  /** The last film had to do without AI. */
+  busy: { back: number | null } | null;
   /** Google's free AI is in use, which comes with a condition the user should know. */
   googleLearns: boolean;
   getStats: (rename: Record<string, string>) => Promise<Stats | null>;
@@ -42,7 +44,7 @@ interface Props {
 
 const VISIBLE = 8;
 
-export default function Check({ summary, initial, googleLearns, getStats, getImages, onExportAgain, onOrder, onBack, onCreate }: Props) {
+export default function Check({ summary, initial, busy, googleLearns, getStats, getImages, onExportAgain, onOrder, onBack, onCreate }: Props) {
   const { people, coverage } = summary;
   const suggested = useMemo(() => suggestNames(people.map((p) => p.saved)), [people]);
   const [names, setNames] = useState(initial?.rename ?? suggested);
@@ -81,6 +83,14 @@ export default function Check({ summary, initial, googleLearns, getStats, getIma
       <p className="mt-4 text-xl text-balance">
         We found {summary.totalInYear.toLocaleString("en-IN")} messages from {YEAR} {people.length === 1 ? "from 1 person" : `between ${people.length} people`}.
       </p>
+
+      {busy && (
+        <p role="status" className="mt-5 rounded-3xl bg-card p-5 text-lg leading-snug">
+          {busy.back && busy.back > Date.now()
+            ? <><strong>Our free AI is resting until {clock(busy.back)}.</strong> Until then, films use our ready-made captions.</>
+            : <><strong>AI was busy,</strong> so that film used our ready-made captions. Make it again to give AI another go.</>}
+        </p>
+      )}
 
       {summary.orderAmbiguous && (
         <Section title="How does your phone write dates?">
@@ -211,6 +221,10 @@ export default function Check({ summary, initial, googleLearns, getStats, getIma
   );
 }
 
+const clock = (t: number) => {
+  const time = new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(t).getDate() === new Date().getDate() ? time : `tomorrow, ${time}`;
+};
 const spanText = (s: Span, to: number) =>
   s.fullYear && s.estimate ? "Likely the full year" : `${s.estimate ? "~" : ""}${dateLabel(s.from)} to ${dateLabel(to)}`;
 

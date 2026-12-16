@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LEADS, MOTIONS, MUSIC_IDS, ruleLook, TINT_IDS, WEARS, type Look } from "./look";
+import { MORE } from "./more-lines";
 import { PERSONALITIES, type PersonalityId } from "./personalities";
 
 export const RELATIONS = ["friend", "partner", "family", "work", "group"] as const;
@@ -123,11 +124,15 @@ const TEXT: Record<Language, Set_> = {
 };
 
 export function templateCaptions(p: Payload): CaptionResult {
-  const t = TEXT[p.language];
+  // The chat's own numbers choose the line, so a film reads the same each time but differs from the next chat's.
+  const seed = p.total + p.activeDays * 7 + p.busiestCount * 3;
+  const say = (key: keyof Set_) => {
+    const lines = [TEXT[p.language][key][p.tone], ...MORE[p.language][key][p.tone]];
+    return lines[(seed + Object.keys(TEXT.english).indexOf(key) * 5) % lines.length];
+  };
   const userLeads = p.people[0].isUser;
   const userStarts = p.people.find((x) => x.id === p.startsMost?.id)?.isUser ?? true;
   const group = p.groupSize > 2;
-  const hour = p.peakHour >= 22 || p.peakHour < 5 ? t.hourNight : p.peakHour >= 10 && p.peakHour < 18 ? t.hourWork : t.hourOther;
   const fill = (line: string, id: string) => line.replaceAll("{B}", `{${id}}`);
   const personalityId = scorePersonality(p);
   return {
@@ -135,18 +140,16 @@ export function templateCaptions(p: Payload): CaptionResult {
     personalityId,
     look: ruleLook(p, personalityId),
     captions: {
-      opening: (p.fullYear ? (group ? t.openingGroup : t.opening) : group ? t.openingPartGroup : t.openingPart)[p.tone],
-      total: t.total[p.tone],
-      split: fill((userLeads ? t.splitUser : t.splitOther)[p.tone], p.people[0].id),
-      hour: hour[p.tone],
-      day: t.day[p.tone],
-      months: t.months[p.tone],
-      closing: t.closing[p.tone],
-      emojis: t.emojis[p.tone],
-      streak: t.streak[p.tone],
-      starter: group
-        ? t.awards[p.tone]
-        : fill((userStarts ? t.starterUser : t.starterOther)[p.tone], p.startsMost?.id ?? "B"),
+      opening: say(p.fullYear ? (group ? "openingGroup" : "opening") : group ? "openingPartGroup" : "openingPart"),
+      total: say("total"),
+      split: fill(say(userLeads ? "splitUser" : "splitOther"), p.people[0].id),
+      hour: say(p.peakHour >= 22 || p.peakHour < 5 ? "hourNight" : p.peakHour >= 10 && p.peakHour < 18 ? "hourWork" : "hourOther"),
+      day: say("day"),
+      months: say("months"),
+      closing: say("closing"),
+      emojis: say("emojis"),
+      streak: say("streak"),
+      starter: group ? say("awards") : fill(say(userStarts ? "starterUser" : "starterOther"), p.startsMost?.id ?? "B"),
       personality: PERSONALITIES[personalityId].line[p.language],
     },
   };

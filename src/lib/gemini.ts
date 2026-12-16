@@ -9,36 +9,37 @@ interface Answer {
   modelVersion?: string;
 }
 export class GeminiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, /** Set when a free limit is reached. */ public limit?: { daily: boolean; retryMs: number | null }) {
     super(message);
     this.name = "GeminiError";
   }
 }
 
+/** Reads what Google says about a limit. The details aren't documented, so anything may be missing. */
+export function readLimit(body: unknown): { daily: boolean; retryMs: number | null } {
+  const text = JSON.stringify(body ?? "");
+  const wait = /"retryDelay":"([\d.]+)s"/.exec(text) ?? /retry in ([\d.]+)s/i.exec(text);
+  return { daily: /per_?\s?day/i.test(text), retryMs: wait ? Math.ceil(Number(wait[1]) * 1000) : null };
+}
+
 const BASE = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
 
 /** Asks Gemini for JSON that follows `schema`. */
-export async function askGemini(o: { model: string; system: string; user: string; schema: object }) {
+export async function askGemini(o: { model: string; system: string; user: string; schema: object; timeout: number }) {
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: o.system }] },
     contents: [{ role: "user", parts: [{ text: o.user }] }],
     generationConfig: { responseMimeType: "application/json", responseJsonSchema: o.schema, maxOutputTokens: 6000, thinkingConfig: { thinkingLevel: "MEDIUM" } },
   });
-  let response: Response;
-  for (let attempt = 0; ; attempt++) {
-    response = await fetch(`${BASE}/v1beta/models/${encodeURIComponent(o.model)}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! },
-      body,
-      signal: AbortSignal.timeout(18_000),
-    });
-    // Busy servers are worth one more try. A used-up free limit (429) isn't.
-    if (response.status < 500 || attempt) break;
-    await new Promise((r) => setTimeout(r, 800));
-  }
+  const response = await fetch(`${BASE}/v1beta/models/${encodeURIComponent(o.model)}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! },
+    body,
+    signal: AbortSignal.timeout(o.timeout),
+  });
   if (!response.ok) {
-    const reason = await response.json().then((j) => String(j?.error?.message ?? ""), () => "");
-    throw new GeminiError(response.status, response.status === 429 ? `free limit reached. ${reason}` : reason);
+    const told = await response.json().catch(() => null);
+    throw new GeminiError(response.status, String(told?.error?.message ?? "").slice(0, 200), response.status === 429 ? readLimit(told) : undefined);
   }
   const answer: Answer = await response.json();
   const first = answer.candidates?.[0];

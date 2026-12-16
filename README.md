@@ -30,7 +30,7 @@ npx vercel --prod                                            # goes online
 ```
 
 - In MongoDB Atlas, Network Access must allow `0.0.0.0/0`, because Vercel's addresses change. Use a long, random database password.
-- `AI_DAILY_LIMIT` caps AI films in any 24 hours (200 unless set). Past it, films use the built-in captions. Also set a spend limit in the Claude Console.
+- If you use Claude, `AI_DAILY_LIMIT` caps AI films in any 24 hours (200 unless set). Also set a spend limit in the Claude Console.
 - Env changes need a new `npx vercel --prod`.
 - `.vercelignore` keeps real chats and keys out of the upload.
 
@@ -44,6 +44,18 @@ npx vercel --prod                                            # goes online
 4. Scenes change on the beat, and `mp4.ts` writes the file with its index first.
 
 The film on screen uses the same drawing code, so a change in `motion.ts` changes both. Keep it on one canvas: as separate animated elements it needed up to 70 graphics layers, more than many phones can hold. Making videos and the share menu both need HTTPS, or `localhost`.
+
+## Staying inside the free AI limits
+
+The app runs on Gemini's free tier, and a film always gets made, with or without AI.
+
+- **Shared counters** (`src/lib/limits.ts`, kept in MongoDB): turns per minute and per day for each model, across all servers. Google's day ends at midnight Pacific time. Google only shows your real limits in AI Studio, so adjust `FREE` if yours differ.
+- **Overflow:** each free model has its own allowance. When one is full, the next takes over. Don't add keys from other projects or accounts to get around limits.
+- **"Limit reached" replies win:** that model is left alone for as long as Google says.
+- **Short waits:** if a new minute is under 15 seconds away, the loading screen covers the wait.
+- **Reuse:** the same numbers and choices reuse the saved answer for up to 30 days.
+- **Fair share:** 15 films an hour per address, counted in memory only, and only this site's own pages may ask.
+- **Otherwise:** ready-made captions (`captions.ts`, `more-lines.ts`), and a note that says when AI is back.
 
 ## Claude or Gemini
 
